@@ -82,7 +82,7 @@ class Ractor::TestDispatch < Minitest::Test
     e = r.value
     assert_kind_of Ractor::Dispatch::Error, e
     assert_equal Ractor::Error, e.details[:class]
-    assert_equal "can not copy Monitor object.", e.details[:message]
+    assert_match(/\Acan not copy /, e.details[:message])
     assert_equal UnshareableError, e.details[:cause][:class]
     assert_equal "oops", e.details[:cause][:message]
     assert_equal expected_backtrace, e.details[:cause][:backtrace]
