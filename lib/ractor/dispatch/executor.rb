@@ -18,14 +18,12 @@ class Ractor
             callable, reply_port = @port.receive
             begin
               result = callable.call
-              reply_port << [:ok, result]
-            rescue => e
-              reply_port << [:error, e]
-            rescue Ractor::ClosedError
-              # caller went away, discard
+              reply(reply_port, [:ok, result])
+            rescue Exception => e
+              reply(reply_port, [:error, e])
             end
           rescue Ractor::Error => e
-            reply_port << [:error, Ractor::Dispatch::Error.new("Executor encountered a problem", details: serialize_error(e))]
+            reply(reply_port, [:error, Ractor::Dispatch::Error.new("Executor encountered a problem", details: serialize_error(e))])
           end
         rescue Ractor::ClosedError
           # port closed via shutdown
@@ -50,6 +48,14 @@ class Ractor
       end
 
       private
+
+      # Ractor::ClosedError is a StopIteration, so letting it escape would
+      # end the loop above and leave every later caller waiting forever.
+      def reply(port, message)
+        port << message
+      rescue Ractor::ClosedError
+        # caller went away, discard
+      end
 
       def serialize_error(error)
         {

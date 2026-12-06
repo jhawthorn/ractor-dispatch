@@ -89,6 +89,40 @@ class Ractor::TestDispatch < Minitest::Test
     executor.shutdown
   end
 
+  def test_non_standard_error_propagation
+    executor = Ractor::Dispatch::Executor.new
+
+    r = Ractor.new(executor) do |ex|
+      ex.run { raise Exception, "oops" }
+    rescue Exception => e
+      e
+    end
+
+    e = value_within(r)
+    assert_instance_of Exception, e
+    assert_equal "oops", e.message
+
+    r = Ractor.new(executor) { |ex| ex.run { 1 + 1 } }
+    assert_equal 2, value_within(r)
+    executor.shutdown
+  end
+
+  def test_caller_exits_before_reply
+    executor = Ractor::Dispatch::Executor.new
+    gate = Ractor::Port.new
+
+    r = Ractor.new(executor, gate) do |ex, gate|
+      ex.submit { gate.receive }
+      nil
+    end
+    r.join # the caller is gone, and its reply port closed with it
+    gate << :go
+
+    r = Ractor.new(executor) { |ex| ex.run { 1 + 1 } }
+    assert_equal 2, value_within(r)
+    executor.shutdown
+  end
+
   def test_main
     r = Ractor.new do
       Ractor::Dispatch.main.run { Ractor.main? }
@@ -121,5 +155,14 @@ class Ractor::TestDispatch < Minitest::Test
       end
       Process.waitpid(pid)
     end
+  end
+
+  private
+
+  # A dead executor leaves callers waiting forever; fail instead of hanging.
+  def value_within(ractor, seconds = 5)
+    thread = Thread.new { ractor.value }
+    assert thread.join(seconds), "timed out waiting for #{ractor.inspect}"
+    thread.value
   end
 end
